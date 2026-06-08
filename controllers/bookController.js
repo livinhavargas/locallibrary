@@ -2,6 +2,7 @@ const Book = require("../models/book");
 const Author = require("../models/author");
 const Genre = require("../models/genre");
 const BookInstance = require("../models/bookinstance");
+const debug = require("debug")("book");
 
 const { body, validationResult } = require("express-validator");
 
@@ -51,6 +52,7 @@ exports.book_detail = async (req, res, next) => {
 
   if (book === null) {
     // No results.
+    debug(`id not found on update: ${req.params.id}`);
     const err = new Error("Book not found");
     err.status = 404;
     return next(err);
@@ -130,7 +132,7 @@ exports.book_create_post = [
 
       // Mark our selected genres as checked.
       for (const genre of allGenres) {
-        if (book.genre.includes(genre._id)) {
+        if (book.genre.indexOf(genre._id) > -1) {
           genre.checked = "true";
         }
       }
@@ -149,10 +151,10 @@ exports.book_create_post = [
     res.redirect(book.url);
   },
 ];
+
 // Display book delete form on GET.
 exports.book_delete_get = async (req, res, next) => {
-  // Get details of book and all its instances (in parallel)
-  const [book, allBookInstances] = await Promise.all([
+  const [book, bookInstances] = await Promise.all([
     Book.findById(req.params.id).populate("author").populate("genre").exec(),
     BookInstance.find({ book: req.params.id }).exec(),
   ]);
@@ -164,32 +166,38 @@ exports.book_delete_get = async (req, res, next) => {
 
   res.render("book_delete", {
     title: "Delete Book",
-    book: book,
-    book_instances: allBookInstances,
+    book,
+    book_instances: bookInstances,
   });
 };
 
 // Handle book delete on POST.
 exports.book_delete_post = async (req, res, next) => {
-  // Get details of book and all its instances (in parallel)
-  const [book, allBookInstances] = await Promise.all([
+  // Assume the post has valid id (ie no validation/sanitization).
+
+  const [book, bookInstances] = await Promise.all([
     Book.findById(req.params.id).populate("author").populate("genre").exec(),
     BookInstance.find({ book: req.params.id }).exec(),
   ]);
 
-  if (allBookInstances.length > 0) {
-    // Book has instances. Render in same way as for GET route.
-    res.render("book_delete", {
-      title: "Delete Book",
-      book: book,
-      book_instances: allBookInstances,
-    });
-    return;
-  } else {
-    // Book has no instances. Delete object and redirect to the list of books.
-    await Book.findByIdAndDelete(req.body.bookid);
+  if (book === null) {
+    // No results.
     res.redirect("/catalog/books");
   }
+
+  if (bookInstances.length > 0) {
+    // Book has book_instances. Render in same way as for GET route.
+    res.render("book_delete", {
+      title: "Delete Book",
+      book,
+      book_instances: bookInstances,
+    });
+    return;
+  }
+
+  // Book has no BookInstance objects. Delete object and redirect to the list of books.
+  await Book.findByIdAndDelete(req.body.id);
+  res.redirect("/catalog/books");
 };
 
 // Display book update form on GET.
@@ -203,6 +211,7 @@ exports.book_update_get = async (req, res, next) => {
 
   if (book === null) {
     // No results.
+    debug(`id not found on update: ${req.params.id}`);
     const err = new Error("Book not found");
     err.status = 404;
     return next(err);
@@ -217,7 +226,7 @@ exports.book_update_get = async (req, res, next) => {
     title: "Update Book",
     authors: allAuthors,
     genres: allGenres,
-    book: book,
+    book,
   });
 };
 
@@ -274,7 +283,7 @@ exports.book_update_post = [
 
       // Mark our selected genres as checked.
       for (const genre of allGenres) {
-        if (book.genre.indexOf(genre._id) > -1) {
+        if (book.genre.includes(genre._id)) {
           genre.checked = "true";
         }
       }
@@ -282,15 +291,15 @@ exports.book_update_post = [
         title: "Update Book",
         authors: allAuthors,
         genres: allGenres,
-        book: book,
+        book,
         errors: errors.array(),
       });
       return;
-    } else {
-      // Data from form is valid. Update the record.
-      const updatedBook = await Book.findByIdAndUpdate(req.params.id, book, {});
-      // Redirect to book detail page.
-      res.redirect(updatedBook.url);
     }
+
+    // Data from form is valid. Update the record.
+    const thebook = await Book.findByIdAndUpdate(req.params.id, book, {});
+    // Redirect to book detail page.
+    res.redirect(thebook.url);
   },
 ];

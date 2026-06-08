@@ -1,6 +1,9 @@
 const Author = require("../models/author");
 const Book = require("../models/book");
+const debug = require("debug")("author");
+
 const { body, validationResult } = require("express-validator");
+
 // Display list of all Authors.
 exports.author_list = async (req, res, next) => {
   const allAuthors = await Author.find().sort({ family_name: 1 }).exec();
@@ -9,6 +12,7 @@ exports.author_list = async (req, res, next) => {
     author_list: allAuthors,
   });
 };
+
 // Display detail page for a specific Author.
 exports.author_detail = async (req, res, next) => {
   // Get details of author and all their books (in parallel)
@@ -19,6 +23,7 @@ exports.author_detail = async (req, res, next) => {
 
   if (author === null) {
     // No results.
+    debug(`id not found on update: ${req.params.id}`);
     const err = new Error("Author not found");
     err.status = 404;
     return next(err);
@@ -30,6 +35,7 @@ exports.author_detail = async (req, res, next) => {
     author_books: allBooksByAuthor,
   });
 };
+
 // Display Author create form on GET.
 exports.author_create_get = (req, res, next) => {
   res.render("author_form", { title: "Create Author" });
@@ -102,11 +108,12 @@ exports.author_delete_get = async (req, res, next) => {
   if (author === null) {
     // No results.
     res.redirect("/catalog/authors");
+    return;
   }
 
   res.render("author_delete", {
     title: "Delete Author",
-    author: author,
+    author,
     author_books: allBooksByAuthor,
   });
 };
@@ -123,15 +130,15 @@ exports.author_delete_post = async (req, res, next) => {
     // Author has books. Render in same way as for GET route.
     res.render("author_delete", {
       title: "Delete Author",
-      author: author,
+      author,
       author_books: allBooksByAuthor,
     });
     return;
-  } else {
-    // Author has no books. Delete object and redirect to the list of authors.
-    await Author.findByIdAndDelete(req.body.authorid);
-    res.redirect("/catalog/authors");
   }
+
+  // Author has no books. Delete object and redirect to the list of authors.
+  await Author.findByIdAndDelete(req.body.authorid);
+  res.redirect("/catalog/authors");
 };
 
 // Display Author update form on GET.
@@ -139,12 +146,13 @@ exports.author_update_get = async (req, res, next) => {
   const author = await Author.findById(req.params.id).exec();
   if (author === null) {
     // No results.
+    debug(`id not found on update: ${req.params.id}`);
     const err = new Error("Author not found");
     err.status = 404;
     return next(err);
   }
 
-  res.render("author_form", { title: "Update Author", author: author });
+  res.render("author_form", { title: "Update Author", author });
 };
 
 // Handle Author update on POST.
@@ -178,7 +186,7 @@ exports.author_update_post = [
     // Extract the validation errors from a request.
     const errors = validationResult(req);
 
-    // Create Author object with escaped and trimmed data and current id.
+    // Create Author object with escaped and trimmed data (and the old id!)
     const author = new Author({
       first_name: req.body.first_name,
       family_name: req.body.family_name,
@@ -188,17 +196,17 @@ exports.author_update_post = [
     });
 
     if (!errors.isEmpty()) {
-      // There are errors. Render form again with sanitized values/errors messages.
+      // There are errors. Render the form again with sanitized values and error messages.
       res.render("author_form", {
         title: "Update Author",
-        author: author,
+        author,
         errors: errors.array(),
       });
       return;
-    } else {
-      // Data from form is valid. Update the record.
-      await Author.findByIdAndUpdate(req.params.id, author, {});
-      res.redirect(author.url);
     }
+
+    // Data from form is valid. Update the record.
+    await Author.findByIdAndUpdate(req.params.id, author);
+    res.redirect(author.url);
   },
 ];

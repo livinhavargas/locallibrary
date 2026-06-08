@@ -1,5 +1,7 @@
 const BookInstance = require("../models/bookinstance");
 const Book = require("../models/book");
+const debug = require("debug")("bookinstance");
+
 const { body, validationResult } = require("express-validator");
 
 // Display list of all BookInstances.
@@ -20,6 +22,7 @@ exports.bookinstance_detail = async (req, res, next) => {
 
   if (bookInstance === null) {
     // No results.
+    debug(`id not found on update: ${req.params.id}`);
     const err = new Error("Book copy not found");
     err.status = 404;
     return next(err);
@@ -61,7 +64,7 @@ exports.bookinstance_create_post = [
     const errors = validationResult(req);
 
     // Create a BookInstance object with escaped and trimmed data.
-    const bookinstance = new BookInstance({
+    const bookInstance = new BookInstance({
       book: req.body.book,
       imprint: req.body.imprint,
       status: req.body.status,
@@ -76,52 +79,54 @@ exports.bookinstance_create_post = [
       res.render("bookinstance_form", {
         title: "Create BookInstance",
         book_list: allBooks,
-        selected_book: bookinstance.book._id,
+        selected_book: bookInstance.book._id,
         errors: errors.array(),
-        bookinstance: bookinstance,
+        bookinstance: bookInstance,
       });
       return;
     }
 
     // Data from form is valid
-    await bookinstance.save();
-    res.redirect(bookinstance.url);
+    await bookInstance.save();
+    res.redirect(bookInstance.url);
   },
 ];
 
 // Display BookInstance delete form on GET.
 exports.bookinstance_delete_get = async (req, res, next) => {
-  const bookinstance = await BookInstance.findById(req.params.id)
+  const bookInstance = await BookInstance.findById(req.params.id)
     .populate("book")
     .exec();
 
-  if (bookinstance === null) {
+  if (bookInstance === null) {
     // No results.
     res.redirect("/catalog/bookinstances");
   }
 
   res.render("bookinstance_delete", {
     title: "Delete BookInstance",
-    bookinstance: bookinstance,
+    bookinstance: bookInstance,
   });
 };
 
 // Handle BookInstance delete on POST.
 exports.bookinstance_delete_post = async (req, res, next) => {
+  // Assume valid BookInstance id in field.
   await BookInstance.findByIdAndDelete(req.body.id);
   res.redirect("/catalog/bookinstances");
 };
 
 // Display BookInstance update form on GET.
 exports.bookinstance_update_get = async (req, res, next) => {
-  // Get bookinstance and all books for form.
-  const [bookinstance, allBooks] = await Promise.all([
+  // Get book, all books for form (in parallel)
+  const [bookInstance, allBooks] = await Promise.all([
     BookInstance.findById(req.params.id).populate("book").exec(),
-    Book.find({}, "title").sort({ title: 1 }).exec(),
+    Book.find(),
   ]);
 
-  if (bookinstance === null) {
+  if (bookInstance === null) {
     // No results.
+    debug(`id not found on update: ${req.params.id}`);
     const err = new Error("Book copy not found");
     err.status = 404;
     return next(err);
@@ -130,12 +135,12 @@ exports.bookinstance_update_get = async (req, res, next) => {
   res.render("bookinstance_form", {
     title: "Update BookInstance",
     book_list: allBooks,
-    selected_book: bookinstance.book._id,
-    bookinstance: bookinstance,
+    selected_book: bookInstance.book._id,
+    bookinstance: bookInstance,
   });
 };
 
-// Handle bookinstance update on POST.
+// Handle BookInstance update on POST.
 exports.bookinstance_update_post = [
   // Validate and sanitize fields.
   body("book", "Book must be specified").trim().isLength({ min: 1 }).escape(),
@@ -154,8 +159,8 @@ exports.bookinstance_update_post = [
     // Extract the validation errors from a request.
     const errors = validationResult(req);
 
-    // Create a BookInstance object with escaped and trimmed data and old id.
-    const bookinstance = new BookInstance({
+    // Create a BookInstance object with escaped/trimmed data and current id.
+    const bookInstance = new BookInstance({
       book: req.body.book,
       imprint: req.body.imprint,
       status: req.body.status,
@@ -164,21 +169,24 @@ exports.bookinstance_update_post = [
     });
 
     if (!errors.isEmpty()) {
-      // There are errors. Render form again with sanitized values and error messages.
-      const allBooks = await Book.find({}, "title").sort({ title: 1 }).exec();
+      // There are errors.
+      // Render the form again, passing sanitized values and errors.
+
+      const allBooks = await Book.find({}, "title").exec();
 
       res.render("bookinstance_form", {
         title: "Update BookInstance",
         book_list: allBooks,
-        selected_book: bookinstance.book._id,
+        selected_book: bookInstance.book._id,
         errors: errors.array(),
-        bookinstance: bookinstance,
+        bookinstance: bookInstance,
       });
       return;
-    } else {
-      // Data from form is valid. Update the record.
-      await BookInstance.findByIdAndUpdate(req.params.id, bookinstance, {});
-      res.redirect(bookinstance.url);
     }
+
+    // Data from form is valid.
+    await BookInstance.findByIdAndUpdate(req.params.id, bookInstance, {});
+    // Redirect to detail page.
+    res.redirect(bookInstance.url);
   },
 ];

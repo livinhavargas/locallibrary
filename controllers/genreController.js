@@ -1,6 +1,8 @@
-const { body, validationResult } = require("express-validator");
 const Genre = require("../models/genre");
 const Book = require("../models/book");
+const debug = require("debug")("genre");
+
+const { body, validationResult } = require("express-validator");
 
 // Display list of all Genre.
 exports.genre_list = async (req, res, next) => {
@@ -20,6 +22,7 @@ exports.genre_detail = async (req, res, next) => {
   ]);
   if (genre === null) {
     // No results.
+    debug(`id not found on update: ${req.params.id}`);
     const err = new Error("Genre not found");
     err.status = 404;
     return next(err);
@@ -64,7 +67,7 @@ exports.genre_create_post = [
     }
 
     // Data from form is valid.
-    // Check if Genre with same name already exists.
+    // Check if Genre with same name (case insensitive) already exists.
     const genreExists = await Genre.findOne({ name: req.body.name })
       .collation({ locale: "en", strength: 2 })
       .exec();
@@ -82,12 +85,11 @@ exports.genre_create_post = [
 
 // Display Genre delete form on GET.
 exports.genre_delete_get = async (req, res, next) => {
-  // Get details of genre and all their books (in parallel)
-  const [genre, allBooksByGenre] = await Promise.all([
+  // Get details of genre and all associated books (in parallel)
+  const [genre, booksInGenre] = await Promise.all([
     Genre.findById(req.params.id).exec(),
     Book.find({ genre: req.params.id }, "title summary").exec(),
   ]);
-
   if (genre === null) {
     // No results.
     res.redirect("/catalog/genres");
@@ -95,45 +97,47 @@ exports.genre_delete_get = async (req, res, next) => {
 
   res.render("genre_delete", {
     title: "Delete Genre",
-    genre: genre,
-    genre_books: allBooksByGenre,
+    genre,
+    genre_books: booksInGenre,
   });
 };
 
 // Handle Genre delete on POST.
 exports.genre_delete_post = async (req, res, next) => {
-  // Get details of genre and all their books (in parallel)
-  const [genre, allBooksByGenre] = await Promise.all([
+  // Get details of genre and all associated books (in parallel)
+  const [genre, booksInGenre] = await Promise.all([
     Genre.findById(req.params.id).exec(),
     Book.find({ genre: req.params.id }, "title summary").exec(),
   ]);
 
-  if (allBooksByGenre.length > 0) {
+  if (booksInGenre.length > 0) {
     // Genre has books. Render in same way as for GET route.
     res.render("genre_delete", {
       title: "Delete Genre",
-      genre: genre,
-      genre_books: allBooksByGenre,
+      genre,
+      genre_books: booksInGenre,
     });
     return;
-  } else {
-    // Genre has no books. Delete object and redirect to the list of genres.
-    await Genre.findByIdAndDelete(req.body.genreid);
-    res.redirect("/catalog/genres");
   }
+
+  // Genre has no books. Delete object and redirect to the list of genres.
+  await Genre.findByIdAndDelete(req.body.id);
+  res.redirect("/catalog/genres");
 };
 
 // Display Genre update form on GET.
 exports.genre_update_get = async (req, res, next) => {
   const genre = await Genre.findById(req.params.id).exec();
+
   if (genre === null) {
     // No results.
+    debug(`id not found on update: ${req.params.id}`);
     const err = new Error("Genre not found");
     err.status = 404;
     return next(err);
   }
 
-  res.render("genre_form", { title: "Update Genre", genre: genre });
+  res.render("genre_form", { title: "Update Genre", genre });
 };
 
 // Handle Genre update on POST.
@@ -146,27 +150,27 @@ exports.genre_update_post = [
 
   // Process request after validation and sanitization.
   async (req, res, next) => {
-    // Extract the validation errors from a request.
+    // Extract the validation errors from a request .
     const errors = validationResult(req);
 
-    // Create a genre object with escaped and trimmed data and old id.
+    // Create a genre object with escaped and trimmed data (and the old id!)
     const genre = new Genre({
       name: req.body.name,
       _id: req.params.id,
     });
 
     if (!errors.isEmpty()) {
-      // There are errors. Render the form again with sanitized values/error messages.
+      // There are errors. Render the form again with sanitized values and error messages.
       res.render("genre_form", {
         title: "Update Genre",
-        genre: genre,
+        genre,
         errors: errors.array(),
       });
       return;
-    } else {
-      // Data from form is valid. Update the record.
-      await Genre.findByIdAndUpdate(req.params.id, genre, {});
-      res.redirect(genre.url);
     }
+
+    // Data from form is valid. Update the record.
+    await Genre.findByIdAndUpdate(req.params.id, genre);
+    res.redirect(genre.url);
   },
 ];

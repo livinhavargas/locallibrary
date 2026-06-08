@@ -9,11 +9,8 @@ block content
       select#book.form-control(name='book' required)
         option(value='') --Please select a book--
         for book in book_list
-          if bookinstance
-            if bookinstance.book.toString()===book._id.toString()
-              option(value=book._id selected) #{book.title}
-            else
-              option(value=book._id) #{book.title}
+          if selected_book==book._id.toString()
+            option(value=book._id, selected) #{book.title}
           else
             option(value=book._id) #{book.title}
 
@@ -29,10 +26,10 @@ block content
       select#status.form-control(name='status' required)
         option(value='') --Please select a status--
         each val in ['Maintenance', 'Available', 'Loaned', 'Reserved']
-          if undefined===bookinstance || bookinstance.status!=val
-            option(value=val) #{val}
+          if undefined===bookinstance || bookinstance.status!=val 
+            option(value=val)= val
           else
-            option(value=val selected) #{val}
+            option(value=val selected)= val
 
     button.btn.btn-primary(type='submit') Submit
 
